@@ -1,16 +1,14 @@
 import time
 import numpy as np
-import tensorflow as tf
+import onnxruntime as ort
 from PIL import Image
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
-# Завантаження серіалізованої моделі TensorFlow SavedModel
-MODEL_PATH = "cifar10_savedmodel"
-loaded_model = tf.saved_model.load(MODEL_PATH)
-infer = loaded_model.signatures["serving_default"]
-INPUT_KEY = list(infer.structured_input_signature[1].keys())[0]
+MODEL_PATH = "model.onnx"
+session = ort.InferenceSession(MODEL_PATH, providers=["CPUExecutionProvider"])
+INPUT_NAME = session.get_inputs()[0].name
 
 CLASS_NAMES = ["bird", "cat", "frog"]
 CLASS_NAMES_UA = {"bird": "птах", "cat": "кіт", "frog": "жаба"}
@@ -28,7 +26,7 @@ def health_check():
     return jsonify({
         "status": "online",
         "service": "CIFAR-10 CNN Classifier (Variant 3)",
-        "model_format": "TensorFlow SavedModel",
+        "serialization": "TensorFlow SavedModel -> ONNX",
         "classes": CLASS_NAMES,
         "endpoints": {"predict": "POST /predict"}
     })
@@ -53,8 +51,7 @@ def predict():
     else:
         return jsonify({"error": "Передайте зображення у полі 'file' (multipart/form-data) або 'image' (JSON)"}), 400
 
-    outputs = infer(**{INPUT_KEY: tf.constant(input_tensor, dtype=tf.float32)})
-    probs = list(outputs.values())[0].numpy()[0]
+    probs = session.run(None, {INPUT_NAME: input_tensor})[0][0]
 
     pred_idx = int(np.argmax(probs))
     pred_class = CLASS_NAMES[pred_idx]
@@ -72,4 +69,4 @@ def predict():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=7860)
+    app.run(host="0.0.0.0", port=10000)
